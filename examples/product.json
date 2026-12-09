@@ -1,0 +1,14 @@
+{
+  "product": {
+    "title": "Illustrative pantry storage containers",
+    "facts": [
+      "Synthetic demonstration only; not a real product."
+    ],
+    "audience": "US pantry organization"
+  },
+  "assets": {
+    "scene": "../out/demo/assets/scene.png",
+    "detail": "../out/demo/assets/detail.png",
+    "product": "../out/demo/assets/product.png"
+  }
+}

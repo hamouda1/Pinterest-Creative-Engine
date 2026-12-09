@@ -1,0 +1,9 @@
+# Implementation roadmap
+Goal: US-facing useful editorial pins, original or authorized product assets, adaptive scene graphs instead of round-robin templates.
+- T01 (foundation): schema, local rendering, security validation, mock fixtures, CI. No real AI calls.
+- T02 (live pilot): verify model and isolated quota; explicit one-shot call on synthetic assets; inspect output and cost. Implement visual reviewer with structured verdict and bounded correction, record usage without private content in public logs.
+- T03 (creative quality): test 10 authorized pantry products x 3 genuinely different concepts; reject misleading claims, product distortion, illegible text, weak layout. Manual acceptance required.
+- T04 (measurement): controlled comparison with existing static pins, same product/intent/link, randomized times and comparable exposure. Track outbound CTR, Amazon clicks and qualifying orders; distinguish organic/paid and videos.
+- T05 (handoff): establish private approved-asset storage, manifest with product ID, board ID, source rights, image checksum, version and review receipt; no public private catalog or secrets. Integration is a separate approved change. Never modify publishing engines during prototype.
+- T06 (scale): enforce per-project API budget, stock floor, idempotency, monitoring, circuit breaker and rollback. No automated publication before validation and approval.
+Public repository contains only generic code and synthetic examples. No credentials, real account reports, product catalog, source private data or private design assets in public logs/artifacts. CI runs only offline tests. Known limitations: current typography restricted to two browser font families; no AI visual reviewer yet; no learning or product matching integration; no guarantee of creative quality or sales. Model access and quota must be verified live separately.
