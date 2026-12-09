@@ -6,8 +6,8 @@ from .quality import review_verdict
 from .gemini import Gemini,BudgetError,ProviderError
 from .render import render,raster
 
-VERSION="0.3.1"
-ANGLES=("problem and practical solution","editorial lifestyle inspiration","useful details and buying considerations")
+VERSION="0.4.0"
+ANGLES=("specific reader problem and practical product use","aspirational lifestyle or styling grounded in available images","concrete buying question or useful product detail")
 def digest(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def stable(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 def write_json(path,value):

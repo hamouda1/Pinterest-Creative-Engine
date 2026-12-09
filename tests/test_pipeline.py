@@ -7,7 +7,7 @@ from creative_engine.gemini import BudgetError,ProviderError,Gemini
 from creative_engine.handoff import approve
 from unittest.mock import patch
 PLAN={"background":"#FFFFFF","elements":[{"type":"image","source":"a","fit":"contain","x":0,"y":0,"width":1000,"height":1000},{"type":"text","text":"Pantry ideas","font":"serif","size":70,"color":"#222222","align":"left","x":20,"y":1050,"width":960,"height":300}]}
-GOOD={"scores":{"composition":8,"readability":8,"product_fidelity":9,"editorial_value":8,"truthfulness":9},"blockers":[],"feedback":"","verdict":"accept"}
+GOOD={"scores":{"composition":8,"readability":8,"product_fidelity":9,"editorial_value":8,"truthfulness":9,"product_prominence":9,"click_intent":8,"non_ad_aesthetic":8},"blockers":[],"feedback":"","verdict":"accept"}
 class Fake:
     model="mock"
     def __init__(self,verdicts=None,max_calls=10):

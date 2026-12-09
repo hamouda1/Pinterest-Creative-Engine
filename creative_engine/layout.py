@@ -16,7 +16,7 @@ def keys(obj, required, optional=()):
     if not isinstance(obj,dict) or not set(required)<=obj.keys() or not obj.keys()<=set(required)|set(optional):
         raise ValueError("Unexpected or missing fields")
 def validate(plan, assets):
-    keys(plan, ["background","elements"])
+    keys(plan, ["background","elements"],["concept"])
     color(plan["background"])
     elements=plan["elements"]
     if not isinstance(elements,list) or not 2<=len(elements)<=16:

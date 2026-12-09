@@ -1,6 +1,6 @@
 """Independent hard gate; AI acceptance alone never authorizes publication."""
 from .layout import keys
-CRITERIA=("composition","readability","product_fidelity","editorial_value","truthfulness")
+CRITERIA=("composition","readability","product_fidelity","editorial_value","truthfulness","product_prominence","click_intent","non_ad_aesthetic")
 def review_verdict(value):
     keys(value,["scores","blockers","feedback","verdict"])
     scores=value["scores"]
@@ -8,5 +8,5 @@ def review_verdict(value):
     if any(type(v) is not int or not 0<=v<=10 for v in scores.values()): raise ValueError("Invalid review scores")
     if not isinstance(value["blockers"],list) or len(value["blockers"])>15 or any(not isinstance(x,str) or len(x)>400 for x in value["blockers"]): raise ValueError("Invalid blockers")
     if not isinstance(value["feedback"],str) or len(value["feedback"])>2000 or value["verdict"] not in ("accept","revise"): raise ValueError("Invalid review")
-    accepted=value["verdict"]=="accept" and not value["blockers"] and min(scores.values())>=7 and sum(scores.values())>=40 and scores["product_fidelity"]>=8 and scores["truthfulness"]>=8
+    accepted=value["verdict"]=="accept" and not value["blockers"] and min(scores.values())>=7 and sum(scores.values())>=8*len(CRITERIA) and scores["product_fidelity"]>=8 and scores["truthfulness"]>=8 and scores["product_prominence"]>=8 and scores["click_intent"]>=8 and scores["non_ad_aesthetic"]>=8
     return accepted
