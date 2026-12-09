@@ -1,0 +1,3 @@
+pair_id,pin_id,arm,traffic,impressions,outbound_clicks
+example,pin-old,control,organic,1000,5
+example,pin-new,creative,organic,1000,10

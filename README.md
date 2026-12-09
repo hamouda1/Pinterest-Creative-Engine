@@ -16,10 +16,13 @@ Set GEMINI_API_KEY in environment, optional GEMINI_MODEL (default verified gemin
 ```sh
 python -m creative_engine.produce batch --product examples/product.json --out out/batch --variants 3 --corrections 1 --max-calls 12 --allow-api
 ```
-Use local authorized photos, verified facts, and rights_confirmed:true in each product JSON. Demo generates synthetic assets for example. Add multiple --product arguments to batch. Outputs: PNG, layout JSON, review receipts, usage summary. Completed variants resume by fingerprint and checksum. Use one process per output directory; no shared cross-run budget yet. Request limit is not a monetary guarantee. Provider failure stops the batch.
+Use local authorized photos, verified facts, and rights_confirmed:true in each product JSON. Demo generates synthetic assets for example. Add multiple --product arguments to batch. Outputs: PNG, layout JSON, review receipts, usage summary. Completed variants resume by fingerprint and checksum. Output locking prevents concurrent local writers. A persistent SQLite daily request ceiling (default 24) is available via --daily-limit and --budget-db; reuse the same private DB across local runs. GitHub runners are ephemeral, so this is not a distributed quota guarantee. Request limit is not a monetary guarantee. Provider failure stops the batch.
 ## Human approval
 Inspect actual PNG and source photos before export:
 ```sh
 python -m creative_engine.produce approve --folder out/batch/FINGERPRINT/variant-1 --destination private/approved --product-id PRODUCT_ID --board-id BOARD_ID --reviewer REVIEWER --confirm-rights
 ```
 AI-passed is not human-approved. Approval exports local PNG, layout, receipt, manifest; does not publish anything. CI only uses synthetic offline tests. See docs/PLAN.md for outstanding integration and live evaluation.
+
+## Offline comparison
+Use `python -m creative_engine.performance examples/experiment.csv` on matched organic test rows. This calculates descriptive CTR/lift and confidence intervals, not causality or revenue.

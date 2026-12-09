@@ -7,14 +7,14 @@ CONTRACT="""Canvas 1000x1500. Return a JSON layout with background (#RRGGBB) and
 class ProviderError(RuntimeError): pass
 class BudgetError(RuntimeError): pass
 class Gemini:
-    def __init__(self,allow_api=False,max_calls=1,max_input_bytes=18_000_000,max_output_tokens=4096):
+    def __init__(self,allow_api=False,max_calls=1,max_input_bytes=18_000_000,max_output_tokens=4096,daily_budget=None):
         if allow_api is not True: raise PermissionError("Explicit API authorization required")
         self.key=os.environ.get("GEMINI_API_KEY")
         if not self.key: raise RuntimeError("GEMINI_API_KEY missing")
         self.model=os.environ.get("GEMINI_MODEL","gemini-3.8-flash")
         if not re.fullmatch(r"gemini-[a-z0-9.-]+",self.model): raise ValueError("Invalid model id")
         if type(max_calls) is not int or not 1<=max_calls<=200: raise ValueError("Invalid request budget")
-        self.max_calls=max_calls; self.calls=0
+        self.max_calls=max_calls; self.calls=0; self.daily_budget=daily_budget
         self.max_input_bytes=max_input_bytes; self.max_output_tokens=max_output_tokens
         self.usage={"promptTokenCount":0,"candidatesTokenCount":0,"thoughtsTokenCount":0,"totalTokenCount":0}
     def ask(self,prompt,assets):
@@ -27,6 +27,7 @@ class Gemini:
         encoded=json.dumps(payload).encode()
         if len(encoded)>self.max_input_bytes: raise ValueError("Request too large")
         request=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+self.model+":generateContent",data=encoded,headers={"x-goog-api-key":self.key,"Content-Type":"application/json"},method="POST")
+        if self.daily_budget is not None: self.daily_budget.reserve()
         self.calls+=1
         try:
             with urllib.request.urlopen(request,timeout=90) as response:
