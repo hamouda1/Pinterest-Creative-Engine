@@ -6,7 +6,7 @@ from .quality import review_verdict
 from .gemini import Gemini,BudgetError,ProviderError
 from .render import render,raster
 
-VERSION="0.3.0"
+VERSION="0.3.1"
 ANGLES=("problem and practical solution","editorial lifestyle inspiration","useful details and buying considerations")
 def digest(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def stable(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -48,9 +48,19 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
                 results.append(old)
                 if on_record: on_record(old)
                 continue
-        record={"version":VERSION,"fingerprint":fingerprint,"angle":angle,"variant":i,"model":client.model,"max_corrections":max_corrections,"status":"rejected","attempts":[]}
+        record={"version":VERSION,"fingerprint":fingerprint,"angle":angle,"variant":i,"model":client.model,"max_corrections":max_corrections,"status":"rejected","attempts":[],"product_id":product.get("asin"),"board_id":product.get("board_id")}
         previous=None; feedback=None
-        for attempt in range(max_corrections+1):
+        progress=folder/"progress.json"
+        identity_base={"fingerprint":fingerprint,"model":client.model,"angle":angle,"max_corrections":max_corrections}
+        start=0
+        if progress.exists():
+            saved=json.loads(progress.read_text())
+            if saved.get("identity")==identity_base:
+                start=saved["next_attempt"]
+                if type(start) is not int or not 0<=start<=max_corrections+1: raise ValueError("Invalid progress")
+                previous=saved.get("previous"); feedback=saved.get("feedback")
+                record["attempts"]=saved["attempts"]
+        for attempt in range(start,max_corrections+1):
             plan=None
             try:
                 image=folder/f"attempt-{attempt+1}.png"
@@ -86,7 +96,8 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
                 feedback="Correct invalid layout, duplicate composition, overflow or malformed review. Recheck every element."
                 checkpoint.unlink(missing_ok=True)
             previous=plan
-        write_json(receipt,record);results.append(record)
+            write_json(progress,{"identity":identity_base,"next_attempt":attempt+1,"previous":previous,"feedback":feedback,"attempts":record["attempts"]})
+        write_json(receipt,record);progress.unlink(missing_ok=True);results.append(record)
         if on_record: on_record(record)
     return results
 

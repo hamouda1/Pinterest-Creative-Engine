@@ -1,0 +1,76 @@
+name: Private creative production (opt-in)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: private-creative-production
+  cancel-in-progress: false
+jobs:
+  produce:
+    if: github.ref == 'refs/heads/main' && vars.CREATIVE_PRODUCTION_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate private state repository
+        env:
+          VAULT: ${{ vars.CREATIVE_VAULT_REPOSITORY }}
+          VAULT_TOKEN: ${{ secrets.CREATIVE_VAULT_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json,os,re,urllib.request
+          name=os.environ.get("VAULT","")
+          token=os.environ.get("VAULT_TOKEN","")
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",name) or not token:
+              raise SystemExit("Private storage settings missing")
+          try:
+              req=urllib.request.Request("https://api.github.com/repos/"+name,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json"})
+              with urllib.request.urlopen(req,timeout=20) as res:
+                  repo=json.load(res)
+          except Exception:
+              raise SystemExit("Private storage access failed") from None
+          if repo.get("private") is not True or repo.get("full_name","").casefold()!=name.casefold() or repo.get("default_branch")!="main":
+              raise SystemExit("Expected verified private repository with main branch")
+          print("Private storage verified")
+          PY
+      - uses: actions/checkout@v4
+        id: checkout_vault
+        with:
+          repository: ${{ vars.CREATIVE_VAULT_REPOSITORY }}
+          token: ${{ secrets.CREATIVE_VAULT_TOKEN }}
+          ref: main
+          path: vault
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: Produce within private workspace
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          mkdir -p vault/workspace
+          # Never stream real product data, images, prompts, or detailed exceptions to public logs.
+          if python -m creative_engine.worker --workspace vault/workspace --daily-limit 24 --stock-target 30 --max-calls 8 --allow-api > "$RUNNER_TEMP/private-creative.log" 2>&1; then
+            echo "Private production tick finished"
+          else
+            echo "Private production tick failed; see private state"
+            exit 1
+          fi
+      - name: Persist private state
+        if: always() && steps.checkout_vault.outcome == 'success'
+        run: |
+          if [ ! -d vault/.git ] || [ ! -d vault/workspace ]; then exit 0; fi
+          git -C vault config user.name "Creative Engine"
+          git -C vault config user.email "creative-engine@users.noreply.github.com"
+          git -C vault add -A -- workspace/
+          if git -C vault diff --cached --quiet; then exit 0; fi
+          git -C vault commit --quiet -m "Persist creative production state"
+          git -C vault push --quiet origin HEAD:main
+          echo "Private state persisted"

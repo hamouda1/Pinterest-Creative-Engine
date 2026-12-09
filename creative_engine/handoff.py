@@ -8,6 +8,8 @@ def approve(folder,destination,product_id,board_id,reviewer,rights_confirmed=Fal
     if any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}",v) for v in (product_id,board_id,reviewer)): raise ValueError("Invalid handoff identifiers")
     folder=Path(folder); receipt=json.loads((folder/"receipt.json").read_text())
     if receipt.get("status")!="review_passed" or not review_verdict(receipt["attempts"][-1]["review"]): raise ValueError("Design did not pass AI review")
+    if receipt.get("product_id") is not None and receipt["product_id"]!=product_id: raise ValueError("Product ID differs from reviewed input")
+    if receipt.get("board_id") is not None and receipt["board_id"]!=board_id: raise ValueError("Board ID differs from reviewed input")
     img=folder/"design.png"; layout=folder/"layout.json"
     if digest(img)!=receipt["sha256"] or digest(layout)!=receipt["layout_sha256"]: raise ValueError("Design changed after review")
     destination=Path(destination)

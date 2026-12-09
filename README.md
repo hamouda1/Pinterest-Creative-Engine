@@ -29,3 +29,6 @@ Use `python -m creative_engine.performance examples/experiment.csv` on matched o
 
 ## Private production worker (v0.3)
 Prepare a local manifest using examples/intake.example.json. Confirm image rights and verified facts, and use local authorized photos only. Run `python -m creative_engine.intake --manifest private/products.json --destination private/workspace/inputs`. Then run `python -m creative_engine.worker --workspace private/workspace --daily-limit 24 --stock-target 30 --max-calls 8 --allow-api`. The worker processes at most one product per invocation, saves checkpoints and pauses at quota/provider failure. One transient 5xx retry is counted against the limits; no 429 retry. Schedule the command on a trusted persistent machine only. No public real assets, no unattended GitHub-hosted private state, no publication. Stock is AI-reviewed candidate stock, not human-approved publishable stock; remove/export reviewed candidates using a documented private process. Existing publisher integration still requires a verified private asset transport and a separate opt-in adapter.
+
+## Cloud deployment
+An opt-in production workflow is available, disabled until configured with a separate private state repository and limited token. See [deployment instructions](docs/DEPLOYMENT.md). No existing publisher is modified.
