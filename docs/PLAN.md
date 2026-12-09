@@ -1,9 +1,8 @@
-# Implementation roadmap
-Goal: US-facing useful editorial pins, original or authorized product assets, adaptive scene graphs instead of round-robin templates.
-- T01 (foundation): schema, local rendering, security validation, mock fixtures, CI. No real AI calls.
-- T02 (live pilot): verify model and isolated quota; explicit one-shot call on synthetic assets; inspect output and cost. Implement visual reviewer with structured verdict and bounded correction, record usage without private content in public logs.
-- T03 (creative quality): test 10 authorized pantry products x 3 genuinely different concepts; reject misleading claims, product distortion, illegible text, weak layout. Manual acceptance required.
-- T04 (measurement): controlled comparison with existing static pins, same product/intent/link, randomized times and comparable exposure. Track outbound CTR, Amazon clicks and qualifying orders; distinguish organic/paid and videos.
-- T05 (handoff): establish private approved-asset storage, manifest with product ID, board ID, source rights, image checksum, version and review receipt; no public private catalog or secrets. Integration is a separate approved change. Never modify publishing engines during prototype.
-- T06 (scale): enforce per-project API budget, stock floor, idempotency, monitoring, circuit breaker and rollback. No automated publication before validation and approval.
-Public repository contains only generic code and synthetic examples. No credentials, real account reports, product catalog, source private data or private design assets in public logs/artifacts. CI runs only offline tests. Known limitations: current typography restricted to two browser font families; no AI visual reviewer yet; no learning or product matching integration; no guarantee of creative quality or sales. Model access and quota must be verified live separately.
+# Implementation roadmap / status
+T01: foundation, 7 original offline tests and 3 synthetic previews verified in run 48429543405.
+T02: first real Gemini 3.8 Flash layout rendered successfully (run 48430225206). V0.2 implements independent visual review, bounded correction, and usage counters; live reviewer test and quota verification required.
+T03: batch producer, rights gate, semantic angles, duplicate composition detection, cache, local receipts implemented. Real pilot: 10 authorized pantry products x 3 designs; human inspection and cost measurement required.
+T04: controlled experiment not executed. Match product, link, intent and comparable exposure, randomize timing, measure organic outbound CTR and Amazon qualified orders; do not equate AI review scores with sales.
+T05: local human-approved manifest export and checksum verification implemented. Private storage and actual publishing integration not enabled. No production changes without separate validation.
+T06: per-invocation request ceiling, no automatic provider retries, stop on provider failure, offline CI and resumable completed variants implemented. Persistent cross-run budget, shared locking, stock floor and monitoring are future deployment controls.
+Public repo: only generic code and synthetic assets. Real product data and outputs remain local/private, never in public CI artifacts. No automatic Pinterest publication. Human approval required.
