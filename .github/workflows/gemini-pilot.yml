@@ -1,0 +1,34 @@
+name: One-shot Gemini design pilot
+on:
+  push:
+    branches: [test/gemini-first-design]
+    paths: ['.github/workflows/gemini-pilot.yml']
+permissions:
+  contents: read
+jobs:
+  pilot:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m creative_engine.demo
+      - name: One authorized multimodal design request
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-3.8-flash
+        run: |
+          python -m creative_engine.cli --product examples/product.json --output out/pilot/design.png --allow-api
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gemini-synthetic-design-pilot
+          path: out/pilot/
+          if-no-files-found: error
+          retention-days: 7
