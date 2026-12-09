@@ -6,7 +6,7 @@ from .quality import review_verdict
 from .gemini import Gemini,BudgetError,ProviderError
 from .render import render,raster
 
-VERSION="0.2.0"
+VERSION="0.3.0"
 ANGLES=("problem and practical solution","editorial lifestyle inspiration","useful details and buying considerations")
 def digest(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def stable(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -31,7 +31,7 @@ def load_product(path):
     return product,assets,fingerprint
 def composition(plan):
     return stable([ {k:e[k] for k in ("type","x","y","width","height")} for e in plan["elements"] ])
-def run_product(path,out,client,variants=3,max_corrections=1,renderer=render):
+def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_record=None):
     if type(variants) is not int or not 1<=variants<=3 or max_corrections not in (0,1,2): raise ValueError("Invalid variant/correction limits")
     product,assets,fingerprint=load_product(path)
     root=Path(out)/fingerprint[:24]; root.mkdir(parents=True,exist_ok=True)
@@ -45,19 +45,31 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render):
                 if old["status"]=="review_passed":
                     if digest(folder/"design.png")!=old["sha256"] or digest(folder/"layout.json")!=old["layout_sha256"]: raise ValueError("Cached design tampered")
                     signatures.add(old["composition"])
-                results.append(old); continue
+                results.append(old)
+                if on_record: on_record(old)
+                continue
         record={"version":VERSION,"fingerprint":fingerprint,"angle":angle,"variant":i,"model":client.model,"max_corrections":max_corrections,"status":"rejected","attempts":[]}
         previous=None; feedback=None
         for attempt in range(max_corrections+1):
-            if client.calls+2>client.max_calls: raise BudgetError("Insufficient budget for design and review")
             plan=None
             try:
-                plan=client.design(product,assets,angle,previous,feedback)
+                image=folder/f"attempt-{attempt+1}.png"
+                checkpoint=folder/f"attempt-{attempt+1}.layout.json"
+                identity={"fingerprint":fingerprint,"model":client.model,"angle":angle,"attempt":attempt}
+                if checkpoint.exists() and image.exists():
+                    saved=json.loads(checkpoint.read_text())
+                    if saved.get("identity")!=identity or saved.get("image_sha256")!=digest(image): raise ValueError("Invalid checkpoint")
+                    plan=saved["plan"]
+                else:
+                    if client.calls+2>client.max_calls: raise BudgetError("Insufficient budget for design and review")
+                    plan=client.design(product,assets,angle,previous,feedback)
+                    validate(plan,assets)
+                    renderer(plan,assets,image)
+                    write_json(checkpoint,{"identity":identity,"plan":plan,"image_sha256":digest(image)})
                 validate(plan,assets)
                 sig=composition(plan)
                 if sig in signatures: raise ValueError("Duplicate composition")
-                image=folder/f"attempt-{attempt+1}.png"
-                renderer(plan,assets,image)
+                if client.calls>=client.max_calls: raise BudgetError("Insufficient budget for review")
                 review=client.review(product,assets,plan,image,angle)
                 accepted=review_verdict(review)
                 record["attempts"].append({"review":review,"accepted":accepted})
@@ -68,11 +80,14 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render):
                     record.update(status="review_passed",sha256=digest(final),layout_sha256=digest(folder/"layout.json"),composition=sig)
                     signatures.add(sig); break
                 feedback=review["feedback"]+"; "+"; ".join(review["blockers"])
+                checkpoint.unlink(missing_ok=True)
             except ValueError as exc:
                 record["attempts"].append({"accepted":False,"error":type(exc).__name__})
                 feedback="Correct invalid layout, duplicate composition, overflow or malformed review. Recheck every element."
+                checkpoint.unlink(missing_ok=True)
             previous=plan
         write_json(receipt,record);results.append(record)
+        if on_record: on_record(record)
     return results
 
 def batch(paths,out,client,variants=3,max_corrections=1,renderer=render):
@@ -80,7 +95,7 @@ def batch(paths,out,client,variants=3,max_corrections=1,renderer=render):
     records=[]
     try:
         for path in paths:
-            records.extend(run_product(path,out,client,variants,max_corrections,renderer))
+            run_product(path,out,client,variants,max_corrections,renderer,on_record=records.append)
     finally:
         write_json(Path(out)/"batch-summary.json",{"version":VERSION,"model":client.model,"calls":client.calls,"max_calls":client.max_calls,"usage":client.usage,"completed":len(records),"review_passed":sum(r["status"]=="review_passed" for r in records),"records":records})
     return records

@@ -1,0 +1,14 @@
+[
+  {
+    "asin": "B012345678",
+    "board_id": "123",
+    "title": "Synthetic placeholder; replace locally",
+    "facts": [
+      "Replace with verified product facts"
+    ],
+    "local_images": [
+      "authorized-photo.png"
+    ],
+    "rights_confirmed": false
+  }
+]

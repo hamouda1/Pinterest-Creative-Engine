@@ -1,5 +1,5 @@
 """Bounded Gemini JSON calls; no prompt, key, or provider body in logs."""
-import base64,json,os,re,urllib.request,urllib.error
+import base64,json,os,re,time,urllib.request,urllib.error
 from .render import raster
 from .layout import validate
 
@@ -7,7 +7,7 @@ CONTRACT="""Canvas 1000x1500. Return a JSON layout with background (#RRGGBB) and
 class ProviderError(RuntimeError): pass
 class BudgetError(RuntimeError): pass
 class Gemini:
-    def __init__(self,allow_api=False,max_calls=1,max_input_bytes=18_000_000,max_output_tokens=4096,daily_budget=None):
+    def __init__(self,allow_api=False,max_calls=1,max_input_bytes=18_000_000,max_output_tokens=4096,daily_budget=None,transient_retry=0):
         if allow_api is not True: raise PermissionError("Explicit API authorization required")
         self.key=os.environ.get("GEMINI_API_KEY")
         if not self.key: raise RuntimeError("GEMINI_API_KEY missing")
@@ -15,6 +15,8 @@ class Gemini:
         if not re.fullmatch(r"gemini-[a-z0-9.-]+",self.model): raise ValueError("Invalid model id")
         if type(max_calls) is not int or not 1<=max_calls<=200: raise ValueError("Invalid request budget")
         self.max_calls=max_calls; self.calls=0; self.daily_budget=daily_budget
+        if transient_retry not in (0,1): raise ValueError('At most one transient retry')
+        self.transient_retry=transient_retry
         self.max_input_bytes=max_input_bytes; self.max_output_tokens=max_output_tokens
         self.usage={"promptTokenCount":0,"candidatesTokenCount":0,"thoughtsTokenCount":0,"totalTokenCount":0}
     def ask(self,prompt,assets):
@@ -27,15 +29,21 @@ class Gemini:
         encoded=json.dumps(payload).encode()
         if len(encoded)>self.max_input_bytes: raise ValueError("Request too large")
         request=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+self.model+":generateContent",data=encoded,headers={"x-goog-api-key":self.key,"Content-Type":"application/json"},method="POST")
-        if self.daily_budget is not None: self.daily_budget.reserve()
-        self.calls+=1
-        try:
-            with urllib.request.urlopen(request,timeout=90) as response:
-                data=json.load(response)
-        except urllib.error.HTTPError as exc:
-            raise ProviderError(f"Gemini HTTP {exc.code}; stopped, no retry") from None
-        except (OSError,ValueError):
-            raise ProviderError("Gemini network or response failure; stopped") from None
+        for attempt in range(self.transient_retry+1):
+            if self.calls>=self.max_calls: raise BudgetError("Request budget exhausted")
+            if self.daily_budget is not None: self.daily_budget.reserve()
+            self.calls+=1
+            try:
+                with urllib.request.urlopen(request,timeout=90) as response:
+                    data=json.load(response)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code in (500,502,503,504) and attempt<self.transient_retry and self.calls<self.max_calls:
+                    time.sleep(3)
+                    continue
+                raise ProviderError(f"Gemini HTTP {exc.code}; stopped") from None
+            except (OSError,ValueError):
+                raise ProviderError("Gemini network or response failure; stopped") from None
         for k in self.usage:
             v=data.get("usageMetadata",{}).get(k,0)
             if type(v) is int and v>=0: self.usage[k]+=v
