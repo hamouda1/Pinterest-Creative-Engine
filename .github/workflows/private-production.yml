@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - name: Validate private state repository
         env:
-          VAULT: ${{ vars.CREATIVE_VAULT_REPOSITORY }}
+          VAULT: hamouda1/Pinterest-Creative-Pins
           VAULT_TOKEN: ${{ secrets.CREATIVE_VAULT_TOKEN }}
         run: |
           python - <<'PY'
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@v4
         id: checkout_vault
         with:
-          repository: ${{ vars.CREATIVE_VAULT_REPOSITORY }}
+          repository: hamouda1/Pinterest-Creative-Pins
           token: ${{ secrets.CREATIVE_VAULT_TOKEN }}
           ref: main
           path: vault
