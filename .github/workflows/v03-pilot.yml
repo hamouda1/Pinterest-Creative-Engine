@@ -1,0 +1,33 @@
+name: Creative v0.3 live pilot
+on:
+  push:
+    branches: [test/creative-v03]
+    paths: ['.github/workflows/v03-pilot.yml']
+permissions:
+  contents: read
+jobs:
+  pilot:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m creative_engine.demo
+      - name: Generate and review one synthetic concept with bounded correction
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python -m creative_engine.produce batch --product examples/product.json --out out/pilot --variants 1 --corrections 1 --max-calls 5 --transient-retry 1 --daily-limit 5 --allow-api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-v03-pilot
+          path: out/pilot/
+          if-no-files-found: warn
+          retention-days: 7
