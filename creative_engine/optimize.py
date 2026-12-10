@@ -1,5 +1,6 @@
 """Generate bounded local variations of the selected design; no model calls."""
-import copy,json
+import copy,json,tempfile,shutil
+from pathlib import Path
 from .vision import analyze,metrics
 from .layout import validate
 from .art_direction import geometry_gate
@@ -34,16 +35,29 @@ def candidates(plan,assets,limit=5):
     return sorted(out,key=lambda a:a[0])[:limit]
 def render_best(plan,assets,output):
     options=candidates(plan,assets)
-    attempts=[]
-    for _,p,m in options:
+    attempts=[]; viable=[]
+    output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
+        return _render_options(options,assets,output,Path(scratch),attempts,viable)
+def _render_options(options,assets,output,scratch,attempts,viable):
+    for rank,(_,p,m) in enumerate(options):
         # Reject large opaque banners across a photograph, a regression from V0.6.1.
         from .art_direction import intersection
         if any(e["type"]=="rect" and e.get("opacity",1)>.55 and e["width"]*e["height"]>180000 and any(i["type"]=="image" and intersection(e,i)>.7*e["width"]*e["height"] for i in p["elements"][:j]) for j,e in enumerate(p["elements"])):
             attempts.append({"status":"rejected_banner","metrics":m});continue
         try:
-            render(p,assets,output,auto_fit=True)
+            diag={};path=scratch/f'candidate-{rank}.png'
+            render(p,assets,path,auto_fit=True,diagnostics=diag)
         except ValueError as exc:
             attempts.append({"status":"render_failed","detail":str(exc),"metrics":m});continue
-        attempts.append({"status":"selected","metrics":m})
-        return p,{"generated":len(options),"attempts":attempts,"selected":m}
-    raise ValueError("No locally feasible layout: "+str(attempts)[:160])
+        if diag["text_box_overlap"]>.10 or diag["min_contrast_p20"]<2.0:
+            attempts.append({"status":"rejected_readability","metrics":m,"render_metrics":diag});continue
+        cost=m["attention_overlap"]+.5*m["high_attention_overlap"]+.3/max(1,diag["min_contrast_p20"])
+        attempts.append({"status":"feasible","rank":rank,"metrics":m,"render_metrics":diag,"cost":round(cost,4)})
+        viable.append((cost,rank,p,m,diag,path))
+        if len(viable)>=3:break
+    if not viable:raise ValueError("No locally feasible layout: "+str(attempts)[:160])
+    _,rank,p,m,diag,path=min(viable,key=lambda x:x[0])
+    shutil.copyfile(path,output)
+    return p,{"generated":len(options),"attempts":attempts,"selected_rank":rank,"selected":m,"render_metrics":diag}
+

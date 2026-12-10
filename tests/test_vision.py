@@ -15,7 +15,7 @@ class VisionTests(unittest.TestCase):
     def test_attention(self):
         a=analyze(self.p)
         self.assertGreater(a["high_attention_zones"][-1]["attention"],a["low_attention_zones"][0]["attention"])
-        self.assertEqual(len(a["palette"]),5 if len(a["palette"])>=5 else len(a["palette"]))
+        self.assertTrue(1<=len(a["palette"])<=5)
     def plan(self):
         return {"background":"#ffffff","concept":{"hook":"Make space for order"},"elements":[{"type":"image","source":"a","fit":"cover","x":0,"y":0,"width":1000,"height":1500},{"type":"text","text":"Make space for order","font":"serif","size":70,"color":"#222222","align":"left","x":40,"y":50,"width":550,"height":200}]}
     def test_candidates(self):
@@ -32,6 +32,14 @@ class VisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):validate(p,self.assets)
     def test_autofit(self):
         p=self.plan();p["elements"][1].update(size=100,width=450,height=200)
-        render(p,self.assets,Path(self.tmp.name)/"fitted.png",auto_fit=True)
+        diag={}
+        render(p,self.assets,Path(self.tmp.name)/"fitted.png",auto_fit=True,diagnostics=diag)
+        self.assertGreater(diag["min_contrast_p20"],1)
         self.assertLessEqual(p["elements"][1]["size"],100)
         self.assertTrue((Path(self.tmp.name)/"fitted.png").exists())
+    def test_render_best(self):
+        from creative_engine.optimize import render_best
+        result,report=render_best(self.plan(),self.assets,Path(self.tmp.name)/"best.png")
+        self.assertEqual(result["concept"],self.plan()["concept"])
+        self.assertGreaterEqual(report["render_metrics"]["min_contrast_p20"],2)
+        self.assertGreaterEqual(len(report["attempts"]),1)

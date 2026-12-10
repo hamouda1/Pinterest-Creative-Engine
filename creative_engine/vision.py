@@ -72,3 +72,29 @@ def metrics(plan,infos):
             overlay+=float((layers[m]>.45).sum())*weight
             total+=float(m.sum())
     return {"attention_overlap":round(penalty/max(1,total),4),"high_attention_overlap":round(overlay/max(1,total),4)}
+
+def text_diagnostics(background,boxes):
+    """Conservative background contrast estimate for text boxes, not a WCAG certificate."""
+    import io,re
+    with Image.open(io.BytesIO(background)) as im:rgb=np.array(im.convert("RGB"),dtype=np.float32)/255
+    def luminance(a):
+        linear=np.where(a<=.04045,a/12.92,((a+.055)/1.055)**2.4)
+        return linear@np.array([.2126,.7152,.0722],dtype=np.float32)
+    lum=luminance(rgb)
+    values=[]
+    for b in boxes:
+        x=max(0,int(b["x"]));y=max(0,int(b["y"]))
+        x2=min(WIDTH,int(np.ceil(b["x"]+b["width"])));y2=min(HEIGHT,int(np.ceil(b["y"]+b["height"])))
+        if x2<=x or y2<=y:values.append(1.0);continue
+        components=[float(s) for s in re.findall(r"[0-9.]+",b["color"])][:3]
+        if len(components)!=3:values.append(1.0);continue
+        ink=float(luminance(np.array(components,dtype=np.float32)/255))
+        bg=lum[y:y2,x:x2]
+        ratios=(np.maximum(ink,bg)+.05)/(np.minimum(ink,bg)+.05)
+        values.append(round(float(np.percentile(ratios,20)),3))
+    overlap=0.
+    for i,a in enumerate(boxes):
+        for b in boxes[i+1:]:
+            area=max(0,min(a["x"]+a["width"],b["x"]+b["width"])-max(a["x"],b["x"]))*max(0,min(a["y"]+a["height"],b["y"]+b["height"])-max(a["y"],b["y"]))
+            overlap=max(overlap,area/max(1,min(a["width"]*a["height"],b["width"]*b["height"])))
+    return {"contrast_p20":values,"min_contrast_p20":min(values,default=1.0),"text_box_overlap":round(overlap,4)}

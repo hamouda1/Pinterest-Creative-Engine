@@ -54,7 +54,7 @@ def html_document(plan,assets):
             layers.append(f'<div class="text" style="{css}"><span>{html.escape(e["text"])}</span></div>')
     return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'"><body style="margin:0;width:1000px;height:1500px;background:'+plan["background"]+'">'+"".join(layers)+"</body>"
 
-def render(plan, assets, output, auto_fit=False):
+def render(plan, assets, output, auto_fit=False, diagnostics=None):
     from playwright.sync_api import sync_playwright
     doc=html_document(plan,assets)
     output=Path(output)
@@ -80,6 +80,17 @@ def render(plan, assets, output, auto_fit=False):
                 for e,size in zip((e for e in plan["elements"] if e["type"]=="text"),fitted):e["size"]=size
             if page.locator(".text").evaluate_all("(els)=>els.some(x=>x.scrollHeight>x.clientHeight+1||x.scrollWidth>x.clientWidth+1||x.firstElementChild.getBoundingClientRect().height>x.clientHeight+1||x.firstElementChild.getBoundingClientRect().top<x.getBoundingClientRect().top-1)"):
                 raise ValueError("Text overflow")
+            if diagnostics is not None:
+                # Measure text boxes on the actual loaded fonts and background beneath the text.
+                boxes=page.locator(".text").evaluate_all("""els=>els.map(x=>{
+                    const r=x.firstElementChild.getBoundingClientRect();
+                    return {x:r.x,y:r.y,width:r.width,height:r.height,color:getComputedStyle(x).color};
+                })""")
+                page.locator(".text").evaluate_all("els=>els.forEach(e=>e.style.visibility='hidden')")
+                background=page.screenshot(type="png")
+                page.locator(".text").evaluate_all("els=>els.forEach(e=>e.style.visibility='visible')")
+                from .vision import text_diagnostics
+                diagnostics.update(text_diagnostics(background,boxes))
             page.screenshot(path=str(output),type="png")
         finally:
             browser.close()
