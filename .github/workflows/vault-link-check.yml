@@ -1,0 +1,43 @@
+name: Verify private vault link
+on:
+  push:
+    branches: [test/vault-link]
+    paths: ['.github/workflows/vault-link-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check dedicated vault credential
+        env:
+          VAULT_TOKEN: ${{ secrets.CREATIVE_VAULT_TOKEN }}
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,urllib.error
+          token=os.environ.get("VAULT_TOKEN")
+          if not token:
+              raise SystemExit("LINK_BLOCKED: CREATIVE_VAULT_TOKEN not configured")
+          base="https://api.github.com/repos/hamouda1/Pinterest-Creative-Pins"
+          headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}
+          def call(path="",data=None):
+              req=urllib.request.Request(base+path,headers=headers,data=json.dumps(data).encode() if data is not None else None,method="PUT" if data is not None else "GET")
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as r:return json.load(r)
+              except urllib.error.HTTPError as e:raise SystemExit(f"LINK_BLOCKED: GitHub HTTP {e.code}") from None
+              except Exception:raise SystemExit("LINK_BLOCKED: connection failure") from None
+          repo=call()
+          if repo.get("private") is not True or repo.get("full_name","").casefold()!="hamouda1/pinterest-creative-pins" or repo.get("default_branch")!="main":
+              raise SystemExit("LINK_BLOCKED: wrong repository or visibility")
+          call("/contents/workspace/README.md?ref=main")
+          path="/contents/workspace/link-verification.json"
+          payload={"message":"Verify dedicated creative engine storage connection","branch":"main","content":base64.b64encode(b'{"status":"verified","purpose":"read-write link test; no production"}\n').decode()}
+          try:
+              with urllib.request.urlopen(urllib.request.Request(base+path+"?ref=main",headers=headers),timeout=20) as r:payload["sha"]=json.load(r)["sha"]
+          except urllib.error.HTTPError as e:
+              if e.code!=404:raise SystemExit(f"LINK_BLOCKED: GitHub HTTP {e.code}") from None
+          call(path,payload)
+          call(path+"?ref=main")
+          print("LINK_VERIFIED: private repository read and write succeeded")
+          PY
