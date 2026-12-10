@@ -5,8 +5,9 @@ from .layout import validate
 from .quality import review_verdict
 from .gemini import Gemini,BudgetError,ProviderError
 from .render import render,raster
+from .art_direction import validate_direction,geometry_gate
 
-VERSION="0.5.1"
+VERSION="0.6.0"
 ANGLES=("specific reader problem and practical product use","aspirational lifestyle or styling grounded in available images","concrete buying question or useful product detail")
 def digest(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def stable(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -63,6 +64,16 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
                 if type(start) is not int or not 0<=start<=max_corrections+1: raise ValueError("Invalid progress")
                 previous=saved.get("previous"); feedback=saved.get("feedback")
                 record["attempts"]=saved["attempts"]
+        direction=None
+        direction_path=folder/"art-direction.json"
+        if hasattr(client,"direct") and start<=max_corrections:
+            if direction_path.exists():
+                saved=json.loads(direction_path.read_text())
+                if saved.get("identity")==identity_base:direction=validate_direction(saved["direction"],assets)
+            if direction is None:
+                if client.calls+3>client.max_calls:raise BudgetError("Insufficient budget for art direction, design and review")
+                direction=client.direct(product,assets,angle)
+                write_json(direction_path,{"identity":identity_base,"direction":direction,"provider_model":getattr(client,"active_model",client.model)})
         for attempt in range(start,max_corrections+1):
             plan=None;stage="checkpoint"
             try:
@@ -76,12 +87,18 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
                 else:
                     if client.calls+2>client.max_calls: raise BudgetError("Insufficient budget for design and review")
                     stage="design"
-                    plan=client.design(product,assets,angle,previous,feedback)
+                    if direction is not None:
+                        # Keep the strongest idea for technical fixes; switch concept after creative rejection.
+                        alternate=attempt>0 and any(a.get("review") or "Creative regression" in a.get("detail","") for a in record["attempts"])
+                        idea=direction["ranked_ideas"][min(attempt,2) if alternate else 0]
+                        plan=client.design(product,assets,angle,previous,feedback,idea=idea)
+                    else:plan=client.design(product,assets,angle,previous,feedback)
                     validate(plan,assets)
                     stage="render"
                     renderer(plan,assets,image)
                     write_json(checkpoint,{"identity":identity,"plan":plan,"image_sha256":digest(image)})
                 validate(plan,assets)
+                if direction is not None:record["creative_geometry"]=geometry_gate(plan)
                 sig=composition(plan)
                 if sig in signatures: raise ValueError("Duplicate composition")
                 if client.calls>=client.max_calls: raise BudgetError("Insufficient budget for review")

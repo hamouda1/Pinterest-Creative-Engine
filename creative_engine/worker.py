@@ -41,7 +41,7 @@ def tick(workspace,limit=24,stock_target=30,max_calls=8,variants=3,client=None):
             if any(not (out/fp[:24]/f"variant-{i}"/"receipt.json").exists() for i in range(1,variants+1)):
                 pending.append(p)
         stock=inventory(out,active)
-        if stock>=stock_target or not pending or max_calls-ref_calls<2:
+        if stock>=stock_target or not pending or max_calls-ref_calls<3:
             state={"status":"stock_target_reached" if stock>=stock_target else ("no_pending_inputs" if not pending else "paused"),"stock":stock,"calls":ref_calls}
             write_json(workspace/"last-tick.json",state);return state
         client=client or Gemini(True,max_calls=max_calls-ref_calls,daily_budget=DailyBudget(workspace/"budget.sqlite3",limit),transient_retry=1,reference_profile=profile_path if profile_path.is_file() else None,fallback_model="gemini-3.5-flash-lite")

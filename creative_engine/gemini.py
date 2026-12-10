@@ -4,7 +4,8 @@ from .render import raster
 from .layout import validate
 from .editorial import BRIEF,REVIEW,validate_concept
 from .references import load_profile
-from .quality import CRITERIA
+from .quality import CRITERIA,validate_evidence
+from .art_direction import DIRECTOR,EXECUTOR,IDEA,validate_direction,enforce_direction
 
 CONTRACT="""Canvas 1000x1500. Return a JSON layout with concept (the seven fields defined in the brief), background (#RRGGBB) and elements (2-16 objects, back to front). Every element has type,x,y,width,height in pixels. image: source (provided asset ID),fit (contain or cover), optional radius, focus_x/focus_y (0-100 percent image crop focus). text: text (English, max 180 chars),font (serif, sans-serif, editorial-serif, modern-serif, modern-sans, clean-sans, condensed),size (24-140 px),color (#RRGGBB),align (left/center/right),optional weight (400/500/600/700/800), italic (boolean), tracking (-3 to 12), leading (0.9-1.8), valign (top/middle/bottom). rect: color, optional radius, opacity (0-1). gradient: color,end_color,angle (0-360), optional opacity,end_opacity (0-1), radius. At least one image and text; all elements inside canvas. No HTML, code or URLs."""
 class ProviderError(RuntimeError): pass
@@ -92,14 +93,20 @@ class Gemini:
             return json.loads("".join(p.get("text","") for p in c["content"]["parts"] if not p.get("thought")))
         except (KeyError,IndexError,TypeError,ValueError,AttributeError):
             raise ProviderError("Gemini did not return complete JSON") from None
-    def design(self,product,assets,angle,previous=None,feedback=None):
-        prompt=BRIEF+"\n"+CONTRACT
-        context={"product":product,"editorial_angle":angle,"previous_layout":previous,"review_feedback":feedback,"reference_principles":self.reference_profile}
-        return validate_concept(validate(self.ask(prompt+"\nReference data: "+json.dumps(context,ensure_ascii=False),assets),assets),assets)
+    def direct(self,product,assets,angle):
+        context={"product":product,"editorial_angle":angle,"reference_principles":self.reference_profile}
+        schema={"type":"OBJECT","required":["photo_analysis","reader_insight","ranked_ideas"],"properties":{"photo_analysis":{"type":"STRING"},"reader_insight":{"type":"STRING"},"ranked_ideas":{"type":"ARRAY","minItems":3,"maxItems":3,"items":{"type":"OBJECT","required":list(IDEA),"properties":{k:{"type":"STRING"} for k in IDEA}}}}}
+        return validate_direction(self.ask(DIRECTOR+"\nReference data: "+json.dumps(context,ensure_ascii=False),assets,response_schema=schema),assets)
+    def design(self,product,assets,angle,previous=None,feedback=None,idea=None):
+        if idea is None:idea=self.direct(product,assets,angle)["ranked_ideas"][0]
+        context={"product":product,"selected_art_direction":idea,"previous_layout":previous,"review_feedback":feedback,"reference_principles":self.reference_profile}
+        plan=validate_concept(validate(self.ask(EXECUTOR+"\n"+CONTRACT+"\nReference data: "+json.dumps(context,ensure_ascii=False),assets),assets),assets)
+        enforce_direction(plan,idea)
+        return plan
     def review(self,product,assets,plan,image,angle):
-        prompt=REVIEW+""" Return only JSON with scores (composition,readability,product_fidelity,editorial_value,truthfulness,product_prominence,click_intent,non_ad_aesthetic: integers 0-10), blockers (array of short strings), feedback (short actionable string), verdict (accept or revise). Compare original photos and rendered pin; never claim that a score predicts actual clicks."""
-        ref={"product":product,"angle":angle,"layout":plan}
-        schema={"type":"OBJECT","required":["scores","blockers","feedback","verdict"],"properties":{"scores":{"type":"OBJECT","required":list(CRITERIA),"properties":{k:{"type":"INTEGER","minimum":0,"maximum":10} for k in CRITERIA}},"blockers":{"type":"ARRAY","items":{"type":"STRING"}},"feedback":{"type":"STRING"},"verdict":{"type":"STRING","enum":["accept","revise"]}}}
-        return self.ask(prompt+json.dumps(ref,ensure_ascii=False),{**assets,"__rendered_pin__":image},response_schema=schema)
+        prompt=REVIEW+""" You are a skeptical independent commissioning editor. The two previous rejected pins had an ordinary beige framed photo, generic headline and explanatory paragraph; reversing top and bottom did not improve them. An attractive photograph alone is not an attractive design. A technically valid but generic composition scores at most 5 for composition, click_intent and non_ad_aesthetic. Score 8-10 only when there is a specific observable visual decision beyond a blog/card arrangement, a distinctive readable hook, and an actual editorial reason to stop. Cite concrete visible evidence for each of the eight scores and describe the biggest weakness, even when accepting. Never reward the prompt or claimed strategy over the actual pixels. The rendered image is authoritative. If no reference profile is present, do not claim a comparison with reference images. Return only JSON with scores (composition,readability,product_fidelity,editorial_value,truthfulness,product_prominence,click_intent,non_ad_aesthetic: integers 0-10), blockers (array of short strings), feedback (short actionable string), verdict (accept or revise), evidence (one concrete visual observation per score key), biggest_weakness (specific string). Compare original photos and rendered pin; never claim that a score predicts actual clicks."""
+        ref={"product":product,"angle":angle,"layout":plan,"reference_principles":self.reference_profile}
+        schema={"type":"OBJECT","required":["scores","blockers","feedback","verdict","evidence","biggest_weakness"],"properties":{"scores":{"type":"OBJECT","required":list(CRITERIA),"properties":{k:{"type":"INTEGER","minimum":0,"maximum":10} for k in CRITERIA}},"blockers":{"type":"ARRAY","items":{"type":"STRING"}},"feedback":{"type":"STRING"},"verdict":{"type":"STRING","enum":["accept","revise"]},"evidence":{"type":"OBJECT","required":list(CRITERIA),"properties":{k:{"type":"STRING"} for k in CRITERIA}},"biggest_weakness":{"type":"STRING"}}}
+        return validate_evidence(self.ask(prompt+json.dumps(ref,ensure_ascii=False),{**assets,"__rendered_pin__":image},response_schema=schema))
 def plan_design(product,assets,allow_api=False):
-    return Gemini(allow_api=allow_api).design(product,assets,"useful product editorial")
+    return Gemini(allow_api=allow_api,max_calls=2).design(product,assets,"useful product editorial")
