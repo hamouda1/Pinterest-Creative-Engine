@@ -29,12 +29,14 @@ def load_product(path):
         raster(p); assets[k]=p
     fingerprint=stable({"product":product,"assets":{k:digest(v) for k,v in assets.items()},"version":VERSION})
     return product,assets,fingerprint
+def effective_fingerprint(fingerprint,profile=None):
+    return stable({"input":fingerprint,"references":profile}) if profile else fingerprint
 def composition(plan):
     return stable([ {k:e[k] for k in ("type","x","y","width","height")} for e in plan["elements"] ])
 def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_record=None):
     if type(variants) is not int or not 1<=variants<=3 or max_corrections not in (0,1,2): raise ValueError("Invalid variant/correction limits")
     product,assets,fingerprint=load_product(path)
-    if getattr(client,"reference_profile",None): fingerprint=stable({"input":fingerprint,"references":client.reference_profile})
+    fingerprint=effective_fingerprint(fingerprint,getattr(client,"reference_profile",None))
     root=Path(out)/fingerprint[:24]; root.mkdir(parents=True,exist_ok=True)
     results=[]; signatures=set()
     for i,angle in enumerate(ANGLES[:variants],1):

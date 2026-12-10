@@ -3,7 +3,8 @@ import argparse,json
 from pathlib import Path
 from .budget import DailyBudget,DailyLimit,output_lock
 from .gemini import Gemini,ProviderError,BudgetError
-from .pipeline import load_product,batch,digest,write_json
+from .pipeline import load_product,batch,digest,write_json,effective_fingerprint
+from .references import load_profile
 def inventory(root):
     valid=0
     for p in Path(root).glob("*/variant-*/receipt.json"):
@@ -20,13 +21,16 @@ def tick(workspace,limit=24,stock_target=30,max_calls=8,variants=3,client=None):
         stock=inventory(out)
         if stock>=stock_target: return {"status":"stock_target_reached","stock":stock,"calls":0}
         products=sorted((workspace/"inputs").glob("*/*/product.json"))
+        profile_path=workspace/"style-profile.json"
+        profile=getattr(client,"reference_profile",None) if client else (load_profile(profile_path) if profile_path.is_file() else None)
         pending=[]
         for p in products:
             _,_,fp=load_product(p)
+            fp=effective_fingerprint(fp,profile)
             if any(not (out/fp[:24]/f"variant-{i}"/"receipt.json").exists() for i in range(1,variants+1)):
                 pending.append(p)
         if not pending:return {"status":"no_pending_inputs","stock":stock,"calls":0}
-        client=client or Gemini(True,max_calls=max_calls,daily_budget=DailyBudget(workspace/"budget.sqlite3",limit),transient_retry=1)
+        client=client or Gemini(True,max_calls=max_calls,daily_budget=DailyBudget(workspace/"budget.sqlite3",limit),transient_retry=1,reference_profile=profile_path if profile_path.is_file() else None)
         state={"status":"completed"}
         try:
             batch(pending[:1],out,client,variants,1)

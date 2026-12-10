@@ -3,7 +3,7 @@ import re
 from math import isfinite
 
 WIDTH, HEIGHT = 1000, 1500
-FONT_STACKS={"serif":"Georgia, serif","sans-serif":"Arial, sans-serif","editorial-serif":"'Playfair Display', Georgia, serif","modern-serif":"'Libre Baskerville', Georgia, serif","modern-sans":"'Lato', Arial, sans-serif","clean-sans":"'DejaVu Sans', Arial, sans-serif","condensed":"'Oswald', 'DejaVu Sans', sans-serif"}
+FONT_STACKS={"serif":"Georgia, serif","sans-serif":"Arial, sans-serif","editorial-serif":"'Linux Libertine O', 'Liberation Serif', Georgia, serif","modern-serif":"'DejaVu Serif', Georgia, serif","modern-sans":"'Lato', Arial, sans-serif","clean-sans":"'DejaVu Sans', Arial, sans-serif","condensed":"'DejaVu Sans Condensed', 'DejaVu Sans', sans-serif"}
 FONTS=set(FONT_STACKS)
 def color(v):
     if not isinstance(v,str) or not re.fullmatch(r"#[0-9a-fA-F]{6}",v):

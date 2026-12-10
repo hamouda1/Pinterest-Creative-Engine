@@ -50,6 +50,8 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
+      - name: Install reproducible editorial fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-lato fonts-linuxlibertine fonts-dejavu-core fonts-liberation2
       - run: python -m playwright install --with-deps chromium
       - name: Produce within private workspace
         env:
