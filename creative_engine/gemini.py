@@ -5,9 +5,10 @@ from .layout import validate
 from .editorial import BRIEF,REVIEW,validate_concept
 from .references import load_profile
 from .quality import CRITERIA,validate_evidence
+from .vision import summarize
 from .art_direction import DIRECTOR,EXECUTOR,IDEA,validate_direction,enforce_direction
 
-CONTRACT="""Canvas 1000x1500. Return a JSON layout with concept (the seven fields defined in the brief), background (#RRGGBB) and elements (2-16 objects, back to front). Every element has type,x,y,width,height in pixels. image: source (provided asset ID),fit (contain or cover), optional radius, focus_x/focus_y (0-100 percent image crop focus). text: text (English, max 180 chars),font (serif, sans-serif, editorial-serif, modern-serif, modern-sans, clean-sans, condensed),size (24-140 px),color (#RRGGBB),align (left/center/right),optional weight (400/500/600/700/800), italic (boolean), tracking (-3 to 12), leading (0.9-1.8), valign (top/middle/bottom). rect: color, optional radius, opacity (0-1). gradient: color,end_color,angle (0-360), optional opacity,end_opacity (0-1), radius. At least one image and text; all elements inside canvas. No HTML, code or URLs."""
+CONTRACT="""Canvas 1000x1500. Return a JSON layout with concept (the seven fields defined in the brief), background (#RRGGBB) and elements (2-16 objects, back to front). Every element has type,x,y,width,height in pixels. image: source (provided asset ID),fit (contain or cover), optional radius, focus_x/focus_y (0-100 percent image crop focus). text: text (English, max 180 chars),font (serif, sans-serif, editorial-serif, modern-serif, modern-sans, clean-sans, condensed),size (24-140 px),color (#RRGGBB),align (left/center/right),optional weight (400/500/600/700/800), italic (boolean), tracking (-3 to 12), leading (0.9-1.8), valign (top/middle/bottom). rect: color, optional radius, opacity (0-1). gradient: color,end_color,angle (0-360), optional opacity,end_opacity (0-1), radius. At least one image and text; all elements inside canvas. Advanced renderer-owned primitives: image clip (none, ellipse, arch); text optional stroke (#RRGGBB), stroke_width 0-3; shape: shape (ellipse, diamond, triangle, arch, rule), color, optional opacity, stroke, stroke_width 0-12; path: points (2-24 pairs of numeric coordinates in 0-100 within the element), color, optional opacity, stroke, stroke_width 0-12, closed boolean. No arbitrary HTML, code or URLs. Use advanced primitives only where they serve the specific editorial idea; avoid decorative clutter and oversized opaque overlays."""
 class ProviderError(RuntimeError): pass
 class BudgetError(RuntimeError): pass
 class Gemini:
@@ -115,7 +116,7 @@ class Gemini:
         except (KeyError,IndexError,TypeError,ValueError,AttributeError):
             raise ProviderError("Gemini did not return complete JSON") from None
     def direct(self,product,assets,angle):
-        context={"product":product,"editorial_angle":angle,"reference_principles":self.reference_profile}
+        context={"product":product,"editorial_angle":angle,"reference_principles":self.reference_profile,"local_image_analysis":summarize(assets)}
         schema={"type":"OBJECT","required":["photo_analysis","reader_insight","ranked_ideas"],"properties":{"photo_analysis":{"type":"STRING"},"reader_insight":{"type":"STRING"},"ranked_ideas":{"type":"ARRAY","minItems":3,"maxItems":3,"items":{"type":"OBJECT","required":list(IDEA),"properties":{k:{"type":"STRING"} for k in IDEA}}}}}
         return validate_direction(self.ask(DIRECTOR+"\nReference data: "+json.dumps(context,ensure_ascii=False),assets,response_schema=schema,operation="art_direction"),assets)
     def design(self,product,assets,angle,previous=None,feedback=None,idea=None):

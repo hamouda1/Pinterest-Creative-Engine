@@ -7,8 +7,9 @@ from .gemini import Gemini,BudgetError,ProviderError
 from .budget import DailyLimit
 from .render import render,raster
 from .art_direction import validate_direction,geometry_gate
+from .optimize import render_best
 
-VERSION="0.6.1"
+VERSION="0.7.0"
 ANGLES=("specific reader problem and practical product use","aspirational lifestyle or styling grounded in available images","concrete buying question or useful product detail")
 def digest(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def stable(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -97,7 +98,10 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
                     else:plan=client.design(product,assets,angle,previous,feedback)
                     validate(plan,assets)
                     stage="render"
-                    renderer(plan,assets,image)
+                    if direction is not None and renderer is render:
+                        plan,local_report=render_best(plan,assets,image)
+                        write_json(folder/f"attempt-{attempt+1}.local.json",local_report)
+                    else:renderer(plan,assets,image)
                     write_json(checkpoint,{"identity":identity,"plan":plan,"image_sha256":digest(image)})
                 validate(plan,assets)
                 if direction is not None:record["creative_geometry"]=geometry_gate(plan)
