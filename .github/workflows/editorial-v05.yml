@@ -1,0 +1,63 @@
+name: Editorial V0.5 private pilot
+on:
+  push:
+    branches: [test/editorial-v05]
+    paths: ['.github/workflows/editorial-v05.yml']
+permissions:
+  contents: read
+concurrency:
+  group: private-creative-production
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        id: vault
+        with:
+          repository: hamouda1/Pinterest-Creative-Pins
+          token: ${{ secrets.CREATIVE_VAULT_TOKEN }}
+          ref: main
+          path: vault
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-lato fonts-linuxlibertine fonts-dejavu-core fonts-liberation2
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m unittest discover -s tests -v
+      - name: Compare same photograph under improved design direction
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -e
+          root=vault/workspace
+          test -f "$root/pilots/editorial-real-photo/product.json"
+          mkdir -p "$root/pilots/editorial-v05"
+          args=()
+          if [ -f "$root/style-profile.json" ]; then
+            args+=(--reference-profile "$root/style-profile.json")
+            echo "Private reference profile available"
+          else
+            echo "No analyzed reference profile; use editorial brief only"
+          fi
+          set +e
+          python -m creative_engine.produce batch --product "$root/pilots/editorial-real-photo/product.json" --out "$root/pilots/editorial-v05" --variants 1 --corrections 1 --max-calls 4 --daily-limit 24 --budget-db "$root/budget.sqlite3" --allow-api "${args[@]}" > "$RUNNER_TEMP/v05.log" 2>&1
+          status=$?
+          set -e
+          echo "Pilot exit code: $status"
+          exit "$status"
+      - name: Persist private results
+        if: always() && steps.vault.outcome == 'success'
+        run: |
+          git -C vault config user.name "Creative Engine"
+          git -C vault config user.email "creative-engine@users.noreply.github.com"
+          git -C vault add -A -- workspace/
+          if git -C vault diff --cached --quiet; then exit 0; fi
+          git -C vault commit --quiet -m "Save editorial V0.5 private comparison"
+          git -C vault push --quiet origin HEAD:main
