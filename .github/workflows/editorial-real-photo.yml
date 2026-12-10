@@ -1,0 +1,71 @@
+name: Private editorial real-photo pilot
+on:
+  push:
+    branches: [test/editorial-real-photo]
+    paths: ['.github/workflows/editorial-real-photo.yml']
+permissions:
+  contents: read
+concurrency:
+  group: private-creative-production
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        id: vault
+        with:
+          repository: hamouda1/Pinterest-Creative-Pins
+          token: ${{ secrets.CREATIVE_VAULT_TOKEN }}
+          ref: main
+          path: vault
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install chromium
+      - name: Prepare licensed real photo and metadata
+        run: |
+          python - <<'PY'
+          import json,urllib.request,io
+          from pathlib import Path
+          from PIL import Image
+          p=Path("vault/workspace/pilots/editorial-real-photo")
+          p.mkdir(parents=True,exist_ok=True)
+          src="https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e2/Glass_jars_filled_with_various_grains_and_pasta_on_a_wooden_shelf.jpg/1280px-Glass_jars_filled_with_various_grains_and_pasta_on_a_wooden_shelf.jpg"
+          req=urllib.request.Request(src,headers={"User-Agent":"CreativeEnginePilot/1.0 (private editorial QA)"})
+          with urllib.request.urlopen(req,timeout=35) as r:
+              data=r.read(8000001)
+          if len(data)>8000000: raise SystemExit("Source too large")
+          with Image.open(io.BytesIO(data)) as im:
+              im.thumbnail((1280,1280))
+              im.convert("RGB").save(p/"photo.jpg",quality=94)
+          credit={"author":"Shixart1985","license":"CC BY 2.0","license_url":"https://creativecommons.org/licenses/by/2.0/","source":"https://commons.wikimedia.org/wiki/File:Glass_jars_filled_with_various_grains_and_pasta_on_a_wooden_shelf.jpg","changes":"resized, may be cropped and combined with original text","purpose":"private editorial pilot; not an Amazon listing or approved pin"}
+          (p/"attribution.json").write_text(json.dumps(credit,indent=2))
+          (p/"product.json").write_text(json.dumps({"rights_confirmed":True,"product":{"title":"Glass pantry storage jars","board_name":"Pantry organization","audience":"US kitchen organization readers","facts":["The source photo depicts glass jars containing grains, oats, nuts and pasta on a wooden shelf.","Some jars have simple handwritten labels.","No verified brand, ASIN, capacities, price, product performance or affiliate destination is provided."],"destination":"No commercial destination; private design evaluation only. Do not imply a linked article or specific retail product."},"assets":{"lifestyle":"photo.jpg"}},indent=2))
+          PY
+      - name: Generate and review licensed photo pilot
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          mkdir -p vault/workspace/pilots/editorial-real-photo/results
+          set +e
+          python -m creative_engine.produce batch --product vault/workspace/pilots/editorial-real-photo/product.json --out vault/workspace/pilots/editorial-real-photo/results --variants 2 --corrections 1 --max-calls 8 --daily-limit 24 --budget-db vault/workspace/budget.sqlite3 --transient-retry 1 --allow-api > "$RUNNER_TEMP/editorial.log" 2>&1
+          status=$?
+          set -e
+          echo "Private pilot exit code: $status"
+          exit "$status"
+      - name: Save private results
+        if: always() && steps.vault.outcome == 'success'
+        run: |
+          git -C vault config user.name "Creative Engine"
+          git -C vault config user.email "creative-engine@users.noreply.github.com"
+          git -C vault add -A -- workspace/
+          if git -C vault diff --cached --quiet; then exit 0; fi
+          git -C vault commit --quiet -m "Save licensed real-photo editorial pilot and budget"
+          git -C vault push --quiet origin HEAD:main
