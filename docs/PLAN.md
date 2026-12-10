@@ -8,3 +8,5 @@ T06: per-invocation request ceiling, no automatic provider retries, stop on prov
 Public repo: only generic code and synthetic assets. Real product data and outputs remain local/private, never in public CI artifacts. No automatic Pinterest publication. Human approval required.
 
 V0.4: creative standard editorial-1 implemented in the actual Gemini design/review prompts, explicit concept record and stricter product prominence, click-intent and non-ad quality gate. These are uncalibrated pilot criteria, not proven conversion thresholds. See CREATIVE_STANDARD.md. Real-product visual pilot still required.
+
+V0.5: reference analysis CLI, flexible type/crop/gradient controls, explicit rejected-layout feedback, structured visual review and stage diagnostics implemented. Reference ingestion and live visual validation still required. No model fine tuning, fixed templates or publication.

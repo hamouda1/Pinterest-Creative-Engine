@@ -3,7 +3,8 @@ import re
 from math import isfinite
 
 WIDTH, HEIGHT = 1000, 1500
-FONTS = {"serif", "sans-serif"}
+FONT_STACKS={"serif":"Georgia, serif","sans-serif":"Arial, sans-serif","editorial-serif":"'Playfair Display', Georgia, serif","modern-serif":"'Libre Baskerville', Georgia, serif","modern-sans":"'Lato', Arial, sans-serif","clean-sans":"'DejaVu Sans', Arial, sans-serif","condensed":"'Oswald', 'DejaVu Sans', sans-serif"}
+FONTS=set(FONT_STACKS)
 def color(v):
     if not isinstance(v,str) or not re.fullmatch(r"#[0-9a-fA-F]{6}",v):
         raise ValueError("Expected hex RGB")
@@ -27,21 +28,29 @@ def validate(plan, assets):
         common=["type","x","y","width","height"]
         t=e.get("type")
         if t=="image":
-            keys(e,common+["source","fit"],["radius"])
+            keys(e,common+["source","fit"],["radius","focus_x","focus_y"])
+            number(e.get("focus_x",50),0,100); number(e.get("focus_y",50),0,100)
             if not isinstance(e["source"],str) or e["source"] not in assets or e["fit"] not in ("cover","contain"):
                 raise ValueError("Unknown asset or fit")
             number(e.get("radius",0),0,100)
             images+=1
         elif t=="text":
-            keys(e,common+["text","font","size","color","align"],["weight"])
+            keys(e,common+["text","font","size","color","align"],["weight","italic","tracking","leading","valign"])
             if not isinstance(e["text"],str) or not 1<=len(e["text"].strip())<=180 or e["font"] not in FONTS or e["align"] not in ("left","center","right"):
                 raise ValueError("Invalid text styling")
             number(e["size"],24,140)
-            if e.get("weight",400) not in (400,700): raise ValueError("Invalid font weight")
+            if e.get("weight",400) not in (400,500,600,700,800): raise ValueError("Invalid font weight")
+            if type(e.get("italic",False)) is not bool or e.get("valign","top") not in ("top","middle","bottom"): raise ValueError("Invalid text position/style")
+            number(e.get("tracking",0),-3,12); number(e.get("leading",1.12),0.9,1.8)
             color(e["color"]); texts+=1
         elif t=="rect":
-            keys(e,common+["color"],["radius"])
+            keys(e,common+["color"],["radius","opacity"])
+            number(e.get("opacity",1),0,1)
             color(e["color"]); number(e.get("radius",0),0,100)
+        elif t=="gradient":
+            keys(e,common+["color","end_color","angle"],["opacity","end_opacity","radius"])
+            color(e["color"]);color(e["end_color"])
+            number(e["angle"],0,360);number(e.get("opacity",1),0,1);number(e.get("end_opacity",0),0,1);number(e.get("radius",0),0,100)
         else: raise ValueError("Unsupported element")
         x=number(e["x"],0,WIDTH); y=number(e["y"],0,HEIGHT)
         w=number(e["width"],1,WIDTH); h=number(e["height"],1,HEIGHT)

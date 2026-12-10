@@ -13,6 +13,7 @@ def main():
     b.add_argument("--variants",type=int,default=3)
     b.add_argument("--corrections",type=int,default=1)
     b.add_argument("--max-calls",type=int,required=True)
+    b.add_argument("--reference-profile",type=Path)
     b.add_argument("--allow-api",action="store_true")
     b.add_argument("--transient-retry",type=int,choices=(0,1),default=0)
     b.add_argument("--daily-limit",type=int,default=24)
@@ -30,7 +31,7 @@ def main():
         print("Human-approved local asset exported. No publication.")
         return
     if not args.allow_api: p.error("Explicit API authorization required")
-    client=Gemini(allow_api=True,max_calls=args.max_calls,daily_budget=DailyBudget(args.budget_db,args.daily_limit),transient_retry=args.transient_retry)
+    client=Gemini(allow_api=True,max_calls=args.max_calls,daily_budget=DailyBudget(args.budget_db,args.daily_limit),transient_retry=args.transient_retry,reference_profile=args.reference_profile)
     try:
         with output_lock(args.out):
             records=batch(args.product,args.out,client,args.variants,args.corrections)

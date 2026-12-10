@@ -6,7 +6,7 @@ from .quality import review_verdict
 from .gemini import Gemini,BudgetError,ProviderError
 from .render import render,raster
 
-VERSION="0.4.0"
+VERSION="0.5.0"
 ANGLES=("specific reader problem and practical product use","aspirational lifestyle or styling grounded in available images","concrete buying question or useful product detail")
 def digest(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def stable(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -34,6 +34,7 @@ def composition(plan):
 def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_record=None):
     if type(variants) is not int or not 1<=variants<=3 or max_corrections not in (0,1,2): raise ValueError("Invalid variant/correction limits")
     product,assets,fingerprint=load_product(path)
+    if getattr(client,"reference_profile",None): fingerprint=stable({"input":fingerprint,"references":client.reference_profile})
     root=Path(out)/fingerprint[:24]; root.mkdir(parents=True,exist_ok=True)
     results=[]; signatures=set()
     for i,angle in enumerate(ANGLES[:variants],1):
@@ -61,7 +62,7 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
                 previous=saved.get("previous"); feedback=saved.get("feedback")
                 record["attempts"]=saved["attempts"]
         for attempt in range(start,max_corrections+1):
-            plan=None
+            plan=None;stage="checkpoint"
             try:
                 image=folder/f"attempt-{attempt+1}.png"
                 checkpoint=folder/f"attempt-{attempt+1}.layout.json"
@@ -72,15 +73,19 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
                     plan=saved["plan"]
                 else:
                     if client.calls+2>client.max_calls: raise BudgetError("Insufficient budget for design and review")
+                    stage="design"
                     plan=client.design(product,assets,angle,previous,feedback)
                     validate(plan,assets)
+                    stage="render"
                     renderer(plan,assets,image)
                     write_json(checkpoint,{"identity":identity,"plan":plan,"image_sha256":digest(image)})
                 validate(plan,assets)
                 sig=composition(plan)
                 if sig in signatures: raise ValueError("Duplicate composition")
                 if client.calls>=client.max_calls: raise BudgetError("Insufficient budget for review")
+                stage="review_provider"
                 review=client.review(product,assets,plan,image,angle)
+                stage="review_schema"
                 accepted=review_verdict(review)
                 record["attempts"].append({"review":review,"accepted":accepted})
                 if accepted:
@@ -92,8 +97,8 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
                 feedback=review["feedback"]+"; "+"; ".join(review["blockers"])
                 checkpoint.unlink(missing_ok=True)
             except ValueError as exc:
-                record["attempts"].append({"accepted":False,"error":type(exc).__name__})
-                feedback="Correct invalid layout, duplicate composition, overflow or malformed review. Recheck every element."
+                record["attempts"].append({"accepted":False,"stage":stage,"error":type(exc).__name__,"detail":str(exc)[:240]})
+                feedback="Correct "+stage+": "+str(exc)[:200]+". Recheck every element."
                 checkpoint.unlink(missing_ok=True)
             previous=plan
             write_json(progress,{"identity":identity_base,"next_attempt":attempt+1,"previous":previous,"feedback":feedback,"attempts":record["attempts"]})
@@ -104,9 +109,12 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
 def batch(paths,out,client,variants=3,max_corrections=1,renderer=render):
     if not 1<=len(paths)<=100: raise ValueError("Batch limit: 1-100 products")
     records=[]
+    stopped=None
     try:
         for path in paths:
             run_product(path,out,client,variants,max_corrections,renderer,on_record=records.append)
+    except (BudgetError,ProviderError) as exc:
+        stopped=str(exc)[:200];raise
     finally:
-        write_json(Path(out)/"batch-summary.json",{"version":VERSION,"model":client.model,"calls":client.calls,"max_calls":client.max_calls,"usage":client.usage,"completed":len(records),"review_passed":sum(r["status"]=="review_passed" for r in records),"records":records})
+        write_json(Path(out)/"batch-summary.json",{"version":VERSION,"model":client.model,"calls":client.calls,"max_calls":client.max_calls,"usage":client.usage,"completed":len(records),"review_passed":sum(r["status"]=="review_passed" for r in records),"records":records,"stopped_reason":stopped})
     return records
