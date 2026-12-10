@@ -1,5 +1,5 @@
 """Bounded Gemini JSON calls; no prompt, key, or provider body in logs."""
-import base64,json,os,re,time,urllib.request,urllib.error
+import base64,json,os,re,time,urllib.request,urllib.error,http.client,ssl,socket
 from .render import raster
 from .layout import validate
 from .editorial import BRIEF,REVIEW,validate_concept
@@ -50,7 +50,7 @@ class Gemini:
         self.events.append({"stage":"model_discovery","model":self.fallback_model,"available":allowed})
         if not allowed:self.fallback_model=None
         return allowed
-    def ask(self,prompt,assets,response_schema=None):
+    def ask(self,prompt,assets,response_schema=None,operation="generation"):
         if self.calls>=self.max_calls: raise BudgetError("Request budget exhausted")
         if not 1<=len(assets)<=6: raise ValueError("Expected 1-6 authorized images")
         parts=[{"text":prompt}]
@@ -61,6 +61,15 @@ class Gemini:
         encoded=json.dumps(payload).encode()
         if len(encoded)>self.max_input_bytes: raise ValueError("Request too large")
         retries=0; switched=False
+        def recover(model):
+            nonlocal retries,switched
+            if self.calls>=self.max_calls:return False
+            if self.fallback_model and model!=self.fallback_model and not switched and self.check_fallback():
+                self.active_model=self.fallback_model;switched=True
+                return True
+            if retries<self.transient_retry:
+                retries+=1;time.sleep(3);return True
+            return False
         while True:
             model=self.active_model
             request=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",data=encoded,headers={"x-goog-api-key":self.key,"Content-Type":"application/json"},method="POST")
@@ -70,19 +79,31 @@ class Gemini:
             try:
                 with urllib.request.urlopen(request,timeout=90) as response:
                     data=json.load(response)
-                self.events.append({"stage":"generation","model":model,"http":200})
+                self.events.append({"stage":"generation","operation":operation,"model":model,"http":200})
                 break
             except urllib.error.HTTPError as exc:
-                self.events.append({"stage":"generation","model":model,"http":exc.code})
-                if exc.code in (500,502,503,504) and self.calls<self.max_calls:
-                    if self.fallback_model and model!=self.fallback_model and not switched and self.check_fallback():
-                        self.active_model=self.fallback_model;switched=True
-                        continue
-                    if retries<self.transient_retry:
-                        retries+=1;time.sleep(3);continue
-                raise ProviderError(f"Gemini HTTP {exc.code}; stopped") from None
-            except (OSError,ValueError):
-                raise ProviderError("Gemini network or response failure; stopped") from None
+                self.events.append({"stage":"generation","operation":operation,"model":model,"http":exc.code})
+                if exc.code in (500,502,503,504) and recover(model):continue
+                raise ProviderError(f"Gemini {operation}: HTTP {exc.code}; stopped") from None
+            except (OSError,http.client.HTTPException,ValueError) as exc:
+                cause=exc.reason if isinstance(exc,urllib.error.URLError) else exc
+                if isinstance(cause,ssl.SSLError):
+                    kind="tls_error";retryable=False
+                elif isinstance(cause,socket.gaierror):
+                    kind="dns_error";retryable=cause.errno==socket.EAI_AGAIN
+                elif isinstance(cause,TimeoutError):
+                    kind="timeout";retryable=True
+                elif isinstance(cause,(ConnectionError,http.client.IncompleteRead,http.client.RemoteDisconnected)):
+                    kind="connection_interrupted";retryable=True
+                elif isinstance(exc,(json.JSONDecodeError,UnicodeDecodeError)):
+                    kind="invalid_response_encoding";retryable=True
+                elif isinstance(exc,urllib.error.URLError):
+                    kind="url_connection_error";retryable=True
+                else:
+                    kind="unexpected_transport_error";retryable=False
+                self.events.append({"stage":"generation","operation":operation,"model":model,"error":kind,"retryable":retryable})
+                if retryable and recover(model):continue
+                raise ProviderError(f"Gemini {operation}: {kind}; stopped") from None
         if not isinstance(data,dict):raise ProviderError("Gemini malformed response object")
         for k in self.usage:
             v=(data.get("usageMetadata") or {}).get(k,0)
@@ -96,17 +117,17 @@ class Gemini:
     def direct(self,product,assets,angle):
         context={"product":product,"editorial_angle":angle,"reference_principles":self.reference_profile}
         schema={"type":"OBJECT","required":["photo_analysis","reader_insight","ranked_ideas"],"properties":{"photo_analysis":{"type":"STRING"},"reader_insight":{"type":"STRING"},"ranked_ideas":{"type":"ARRAY","minItems":3,"maxItems":3,"items":{"type":"OBJECT","required":list(IDEA),"properties":{k:{"type":"STRING"} for k in IDEA}}}}}
-        return validate_direction(self.ask(DIRECTOR+"\nReference data: "+json.dumps(context,ensure_ascii=False),assets,response_schema=schema),assets)
+        return validate_direction(self.ask(DIRECTOR+"\nReference data: "+json.dumps(context,ensure_ascii=False),assets,response_schema=schema,operation="art_direction"),assets)
     def design(self,product,assets,angle,previous=None,feedback=None,idea=None):
         if idea is None:idea=self.direct(product,assets,angle)["ranked_ideas"][0]
         context={"product":product,"selected_art_direction":idea,"previous_layout":previous,"review_feedback":feedback,"reference_principles":self.reference_profile}
-        plan=validate_concept(validate(self.ask(EXECUTOR+"\n"+CONTRACT+"\nReference data: "+json.dumps(context,ensure_ascii=False),assets),assets),assets)
+        plan=validate_concept(validate(self.ask(EXECUTOR+"\n"+CONTRACT+"\nReference data: "+json.dumps(context,ensure_ascii=False),assets,operation="layout"),assets),assets)
         enforce_direction(plan,idea)
         return plan
     def review(self,product,assets,plan,image,angle):
         prompt=REVIEW+""" You are a skeptical independent commissioning editor. The two previous rejected pins had an ordinary beige framed photo, generic headline and explanatory paragraph; reversing top and bottom did not improve them. An attractive photograph alone is not an attractive design. A technically valid but generic composition scores at most 5 for composition, click_intent and non_ad_aesthetic. Score 8-10 only when there is a specific observable visual decision beyond a blog/card arrangement, a distinctive readable hook, and an actual editorial reason to stop. Cite concrete visible evidence for each of the eight scores and describe the biggest weakness, even when accepting. Never reward the prompt or claimed strategy over the actual pixels. The rendered image is authoritative. If no reference profile is present, do not claim a comparison with reference images. Return only JSON with scores (composition,readability,product_fidelity,editorial_value,truthfulness,product_prominence,click_intent,non_ad_aesthetic: integers 0-10), blockers (array of short strings), feedback (short actionable string), verdict (accept or revise), evidence (one concrete visual observation per score key), biggest_weakness (specific string). Compare original photos and rendered pin; never claim that a score predicts actual clicks."""
         ref={"product":product,"angle":angle,"layout":plan,"reference_principles":self.reference_profile}
         schema={"type":"OBJECT","required":["scores","blockers","feedback","verdict","evidence","biggest_weakness"],"properties":{"scores":{"type":"OBJECT","required":list(CRITERIA),"properties":{k:{"type":"INTEGER","minimum":0,"maximum":10} for k in CRITERIA}},"blockers":{"type":"ARRAY","items":{"type":"STRING"}},"feedback":{"type":"STRING"},"verdict":{"type":"STRING","enum":["accept","revise"]},"evidence":{"type":"OBJECT","required":list(CRITERIA),"properties":{k:{"type":"STRING"} for k in CRITERIA}},"biggest_weakness":{"type":"STRING"}}}
-        return validate_evidence(self.ask(prompt+json.dumps(ref,ensure_ascii=False),{**assets,"__rendered_pin__":image},response_schema=schema))
+        return validate_evidence(self.ask(prompt+json.dumps(ref,ensure_ascii=False),{**assets,"__rendered_pin__":image},response_schema=schema,operation="visual_review"))
 def plan_design(product,assets,allow_api=False):
     return Gemini(allow_api=allow_api,max_calls=2).design(product,assets,"useful product editorial")

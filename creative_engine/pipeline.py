@@ -4,10 +4,11 @@ from pathlib import Path
 from .layout import validate
 from .quality import review_verdict
 from .gemini import Gemini,BudgetError,ProviderError
+from .budget import DailyLimit
 from .render import render,raster
 from .art_direction import validate_direction,geometry_gate
 
-VERSION="0.6.0"
+VERSION="0.6.1"
 ANGLES=("specific reader problem and practical product use","aspirational lifestyle or styling grounded in available images","concrete buying question or useful product detail")
 def digest(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def stable(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -72,7 +73,8 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
                 if saved.get("identity")==identity_base:direction=validate_direction(saved["direction"],assets)
             if direction is None:
                 if client.calls+3>client.max_calls:raise BudgetError("Insufficient budget for art direction, design and review")
-                direction=client.direct(product,assets,angle)
+                try:direction=client.direct(product,assets,angle)
+                except ValueError as exc:raise ProviderError("Art direction validation: "+str(exc)[:160]) from None
                 write_json(direction_path,{"identity":identity_base,"direction":direction,"provider_model":getattr(client,"active_model",client.model)})
         for attempt in range(start,max_corrections+1):
             plan=None;stage="checkpoint"
@@ -132,7 +134,7 @@ def batch(paths,out,client,variants=3,max_corrections=1,renderer=render):
     try:
         for path in paths:
             run_product(path,out,client,variants,max_corrections,renderer,on_record=records.append)
-    except (BudgetError,ProviderError) as exc:
+    except (BudgetError,ProviderError,DailyLimit) as exc:
         stopped=str(exc)[:200];raise
     finally:
         write_json(Path(out)/"batch-summary.json",{"version":VERSION,"model":client.model,"calls":client.calls,"max_calls":client.max_calls,"usage":client.usage,"completed":len(records),"review_passed":sum(r["status"]=="review_passed" for r in records),"records":records,"stopped_reason":stopped,"provider_events":getattr(client,"events",[])})
