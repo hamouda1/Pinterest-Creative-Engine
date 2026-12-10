@@ -10,19 +10,45 @@ CONTRACT="""Canvas 1000x1500. Return a JSON layout with concept (the seven field
 class ProviderError(RuntimeError): pass
 class BudgetError(RuntimeError): pass
 class Gemini:
-    def __init__(self,allow_api=False,max_calls=1,max_input_bytes=18_000_000,max_output_tokens=4096,daily_budget=None,transient_retry=0,reference_profile=None):
+    def __init__(self,allow_api=False,max_calls=1,max_input_bytes=18_000_000,max_output_tokens=4096,daily_budget=None,transient_retry=0,reference_profile=None,fallback_model=None):
         if allow_api is not True: raise PermissionError("Explicit API authorization required")
         self.key=os.environ.get("GEMINI_API_KEY")
         if not self.key: raise RuntimeError("GEMINI_API_KEY missing")
         self.model=os.environ.get("GEMINI_MODEL","gemini-3.8-flash")
         if not re.fullmatch(r"gemini-[a-z0-9.-]+",self.model): raise ValueError("Invalid model id")
         if type(max_calls) is not int or not 1<=max_calls<=200: raise ValueError("Invalid request budget")
+        self.fallback_model=fallback_model
+        if fallback_model is not None and (fallback_model not in ("gemini-3.5-flash-lite","gemini-3.6-flash") or fallback_model==self.model): raise ValueError("Invalid approved fallback model")
+        self.active_model=self.model;self.models_checked=False;self.events=[]
         self.max_calls=max_calls; self.calls=0; self.daily_budget=daily_budget
         if transient_retry not in (0,1): raise ValueError('At most one transient retry')
         self.transient_retry=transient_retry
         self.reference_profile=load_profile(reference_profile) if reference_profile else None
         self.max_input_bytes=max_input_bytes; self.max_output_tokens=max_output_tokens
         self.usage={"promptTokenCount":0,"candidatesTokenCount":0,"thoughtsTokenCount":0,"totalTokenCount":0}
+    def check_fallback(self):
+        """Discover entitlement without a generation request; never log credentials."""
+        if self.models_checked:return self.fallback_model is not None
+        self.models_checked=True
+        allowed=False;page=None
+        try:
+            for _ in range(5):
+                url="https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"
+                if page:
+                    from urllib.parse import quote
+                    url+="&pageToken="+quote(page,safe="")
+                request=urllib.request.Request(url,headers={"x-goog-api-key":self.key})
+                with urllib.request.urlopen(request,timeout=20) as response:data=json.load(response)
+                for model in data.get("models",[]):
+                    if model.get("name")=="models/"+str(self.fallback_model) and "generateContent" in model.get("supportedGenerationMethods",[]):allowed=True;break
+                if allowed:break
+                page=data.get("nextPageToken")
+                if not page:break
+        except (OSError,ValueError,TypeError,AttributeError):
+            allowed=False
+        self.events.append({"stage":"model_discovery","model":self.fallback_model,"available":allowed})
+        if not allowed:self.fallback_model=None
+        return allowed
     def ask(self,prompt,assets,response_schema=None):
         if self.calls>=self.max_calls: raise BudgetError("Request budget exhausted")
         if not 1<=len(assets)<=6: raise ValueError("Expected 1-6 authorized images")
@@ -33,24 +59,32 @@ class Gemini:
         if response_schema is not None: payload["generationConfig"]["responseSchema"]=response_schema
         encoded=json.dumps(payload).encode()
         if len(encoded)>self.max_input_bytes: raise ValueError("Request too large")
-        request=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+self.model+":generateContent",data=encoded,headers={"x-goog-api-key":self.key,"Content-Type":"application/json"},method="POST")
-        for attempt in range(self.transient_retry+1):
+        retries=0; switched=False
+        while True:
+            model=self.active_model
+            request=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",data=encoded,headers={"x-goog-api-key":self.key,"Content-Type":"application/json"},method="POST")
             if self.calls>=self.max_calls: raise BudgetError("Request budget exhausted")
             if self.daily_budget is not None: self.daily_budget.reserve()
             self.calls+=1
             try:
                 with urllib.request.urlopen(request,timeout=90) as response:
                     data=json.load(response)
+                self.events.append({"stage":"generation","model":model,"http":200})
                 break
             except urllib.error.HTTPError as exc:
-                if exc.code in (500,502,503,504) and attempt<self.transient_retry and self.calls<self.max_calls:
-                    time.sleep(3)
-                    continue
+                self.events.append({"stage":"generation","model":model,"http":exc.code})
+                if exc.code in (500,502,503,504) and self.calls<self.max_calls:
+                    if self.fallback_model and model!=self.fallback_model and not switched and self.check_fallback():
+                        self.active_model=self.fallback_model;switched=True
+                        continue
+                    if retries<self.transient_retry:
+                        retries+=1;time.sleep(3);continue
                 raise ProviderError(f"Gemini HTTP {exc.code}; stopped") from None
             except (OSError,ValueError):
                 raise ProviderError("Gemini network or response failure; stopped") from None
+        if not isinstance(data,dict):raise ProviderError("Gemini malformed response object")
         for k in self.usage:
-            v=data.get("usageMetadata",{}).get(k,0)
+            v=(data.get("usageMetadata") or {}).get(k,0)
             if type(v) is int and v>=0: self.usage[k]+=v
         try:
             c=data["candidates"][0]

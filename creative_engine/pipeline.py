@@ -6,7 +6,7 @@ from .quality import review_verdict
 from .gemini import Gemini,BudgetError,ProviderError
 from .render import render,raster
 
-VERSION="0.5.0"
+VERSION="0.5.1"
 ANGLES=("specific reader problem and practical product use","aspirational lifestyle or styling grounded in available images","concrete buying question or useful product detail")
 def digest(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def stable(obj): return hashlib.sha256(json.dumps(obj,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -89,7 +89,7 @@ def run_product(path,out,client,variants=3,max_corrections=1,renderer=render,on_
                 review=client.review(product,assets,plan,image,angle)
                 stage="review_schema"
                 accepted=review_verdict(review)
-                record["attempts"].append({"review":review,"accepted":accepted})
+                record["attempts"].append({"review":review,"accepted":accepted,"provider_model":getattr(client,"active_model",client.model)})
                 if accepted:
                     final=folder/"design.png"
                     os.replace(image,final)
@@ -118,5 +118,5 @@ def batch(paths,out,client,variants=3,max_corrections=1,renderer=render):
     except (BudgetError,ProviderError) as exc:
         stopped=str(exc)[:200];raise
     finally:
-        write_json(Path(out)/"batch-summary.json",{"version":VERSION,"model":client.model,"calls":client.calls,"max_calls":client.max_calls,"usage":client.usage,"completed":len(records),"review_passed":sum(r["status"]=="review_passed" for r in records),"records":records,"stopped_reason":stopped})
+        write_json(Path(out)/"batch-summary.json",{"version":VERSION,"model":client.model,"calls":client.calls,"max_calls":client.max_calls,"usage":client.usage,"completed":len(records),"review_passed":sum(r["status"]=="review_passed" for r in records),"records":records,"stopped_reason":stopped,"provider_events":getattr(client,"events",[])})
     return records

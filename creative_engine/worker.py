@@ -30,13 +30,13 @@ def tick(workspace,limit=24,stock_target=30,max_calls=8,variants=3,client=None):
             if any(not (out/fp[:24]/f"variant-{i}"/"receipt.json").exists() for i in range(1,variants+1)):
                 pending.append(p)
         if not pending:return {"status":"no_pending_inputs","stock":stock,"calls":0}
-        client=client or Gemini(True,max_calls=max_calls,daily_budget=DailyBudget(workspace/"budget.sqlite3",limit),transient_retry=1,reference_profile=profile_path if profile_path.is_file() else None)
+        client=client or Gemini(True,max_calls=max_calls,daily_budget=DailyBudget(workspace/"budget.sqlite3",limit),transient_retry=1,reference_profile=profile_path if profile_path.is_file() else None,fallback_model="gemini-3.5-flash-lite")
         state={"status":"completed"}
         try:
             batch(pending[:1],out,client,variants,1)
         except (ProviderError,BudgetError,DailyLimit) as exc:
             state={"status":"paused","reason":str(exc)}
-        state.update(stock=inventory(out),calls=client.calls,usage=client.usage)
+        state.update(stock=inventory(out),calls=client.calls,usage=client.usage,provider_events=getattr(client,"events",[]))
         write_json(workspace/"last-tick.json",state)
         return state
 def main():

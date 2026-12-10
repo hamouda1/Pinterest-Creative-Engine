@@ -10,3 +10,5 @@ Public repo: only generic code and synthetic assets. Real product data and outpu
 V0.4: creative standard editorial-1 implemented in the actual Gemini design/review prompts, explicit concept record and stricter product prominence, click-intent and non-ad quality gate. These are uncalibrated pilot criteria, not proven conversion thresholds. See CREATIVE_STANDARD.md. Real-product visual pilot still required.
 
 V0.5: reference analysis CLI, flexible type/crop/gradient controls, explicit rejected-layout feedback, structured visual review and stage diagnostics implemented. Reference ingestion and live visual validation still required. No model fine tuning, fixed templates or publication.
+
+V0.5.1: on transient 5xx, discover allowlisted Flash-Lite model through the authenticated model list, switch within the same total request ceiling, never switch on 429 or authentication failure, record per-request model/status without prompts. Availability and generation success are separate checks. No billing changes; free quota is not guaranteed. Model fallback quality still requires human review.
